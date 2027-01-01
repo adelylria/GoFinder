@@ -1,11 +1,7 @@
 package models
 
-import (
-	"github.com/google/uuid"
-)
-
 type Application struct {
-	ID       string // UUID único
+	ID       string // estable entre búsquedas: el mismo programa conserva su ID
 	Name     string
 	Exec     string
 	Args     string   // argumentos del acceso directo
@@ -13,10 +9,4 @@ type Application struct {
 	Aliases  []string // otros nombres por los que se puede buscar
 	Icon     string
 	IconPath string
-}
-
-func NewApplication() Application {
-	return Application{
-		ID: uuid.New().String(),
-	}
 }

@@ -126,9 +126,14 @@ func normalizeThemeName(value, fallback string) string {
 }
 
 func configPath() (string, error) {
+	return FilePath("config.json")
+}
+
+// FilePath devuelve la ruta de un archivo en la carpeta de datos de GoFinder.
+func FilePath(name string) (string, error) {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cfgDir, appName, "config.json"), nil
+	return filepath.Join(cfgDir, appName, name), nil
 }

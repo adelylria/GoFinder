@@ -40,6 +40,7 @@ type Item struct {
 	ID      string
 	Name    string
 	Aliases []string
+	Weight  float64 // cuánto se usa; decide entre coincidencias igual de buenas
 }
 
 // Index guarda los programas ya preparados para buscar.
@@ -49,6 +50,7 @@ type Index struct {
 
 type entry struct {
 	id      string
+	weight  float64
 	name    text
 	aliases []text
 }
@@ -65,11 +67,11 @@ type word struct {
 	value string
 }
 
-// New prepara los programas y los deja en orden alfabético.
+// New prepara los programas: primero los más usados y después por orden alfabético.
 func New(items []Item) *Index {
 	entries := make([]entry, 0, len(items))
 	for _, item := range items {
-		e := entry{id: item.ID, name: newText(item.Name)}
+		e := entry{id: item.ID, weight: item.Weight, name: newText(item.Name)}
 		for _, alias := range item.Aliases {
 			if t := newText(alias); t.compact != "" && t.compact != e.name.compact {
 				e.aliases = append(e.aliases, t)
@@ -78,13 +80,17 @@ func New(items []Item) *Index {
 		entries = append(entries, e)
 	}
 	slices.SortStableFunc(entries, func(a, b entry) int {
-		return cmp.Compare(a.name.compact, b.name.compact)
+		return cmp.Or(
+			cmp.Compare(b.weight, a.weight),
+			cmp.Compare(a.name.compact, b.name.compact),
+			cmp.Compare(a.id, b.id),
+		)
 	})
 	return &Index{entries: entries}
 }
 
 // Search devuelve los ID de los programas que encajan con query, del más al
-// menos relevante. Sin texto devuelve todos por orden alfabético.
+// menos relevante. Sin texto devuelve todos, con los más usados primero.
 func (ix *Index) Search(query string) []string {
 	q := newText(query)
 	if q.compact == "" {
@@ -114,6 +120,7 @@ func (ix *Index) Search(query string) []string {
 type match struct {
 	id     string
 	score  int
+	weight float64
 	length int
 }
 
@@ -121,12 +128,17 @@ func (ix *Index) collect(score func(entry) int) []match {
 	var matches []match
 	for _, e := range ix.entries {
 		if s := score(e); s > 0 {
-			matches = append(matches, match{id: e.id, score: s, length: len(e.name.compact)})
+			matches = append(matches, match{id: e.id, score: s, weight: e.weight, length: len(e.name.compact)})
 		}
 	}
-	// Orden estable: a igual puntuación y longitud se conserva el alfabético.
+	// A igual puntuación manda el uso, y después el nombre más corto. El resto
+	// conserva el orden alfabético.
 	slices.SortStableFunc(matches, func(a, b match) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.length, b.length))
+		return cmp.Or(
+			cmp.Compare(b.score, a.score),
+			cmp.Compare(b.weight, a.weight),
+			cmp.Compare(a.length, b.length),
+		)
 	})
 	return matches
 }

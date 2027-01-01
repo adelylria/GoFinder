@@ -20,3 +20,7 @@ func CachedAppIcon(app models.Application) fyne.Resource {
 func RunApplication(app models.Application) error {
 	return errors.New("darwin is not supported")
 }
+
+func IsCancelled(err error) bool {
+	return false
+}

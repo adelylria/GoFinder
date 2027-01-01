@@ -19,6 +19,7 @@ import (
 	"github.com/adelylria/GoFinder/core/resource"
 	"github.com/adelylria/GoFinder/core/search"
 	"github.com/adelylria/GoFinder/core/singleinstance"
+	"github.com/adelylria/GoFinder/core/usage"
 	"github.com/adelylria/GoFinder/logic"
 	"github.com/adelylria/GoFinder/models"
 
@@ -34,6 +35,9 @@ type Launcher struct {
 	list           *widget.List
 	appMap         map[string]models.Application
 	index          *search.Index
+	usage          *usage.Store
+	state          *AppState
+	launching      bool // hay un programa abriéndose
 	filteredIDs    []string
 	selectedIndex  int
 	theme          *ThemeConfig
@@ -43,6 +47,7 @@ type Launcher struct {
 	dialogsMu      sync.Mutex
 	settingsDialog dialog.Dialog
 	aboutDialog    dialog.Dialog
+	errorDialog    dialog.Dialog
 	// prevContent stores the previous window content when navigating to settings
 	prevContent fyne.CanvasObject
 	// settingsOpen indicates whether the settings view is currently shown
@@ -51,10 +56,14 @@ type Launcher struct {
 	settingsToastBg      *canvas.Rectangle
 	settingsToastLabel   *widget.Label
 	settingsToastVersion uint64
+
+	// Solo los usa la goroutine que busca los programas.
+	scanned  bool
+	lastScan []models.Application
 }
 
 // NewLauncher crea el lanzador e inyecta el theme core.
-func NewLauncher(apps []models.Application) *Launcher {
+func NewLauncher() *Launcher {
 	myApp := app.New()
 
 	cfg, err := configuration.Load()
@@ -74,37 +83,31 @@ func NewLauncher(apps []models.Application) *Launcher {
 	t := DefaultTheme()
 	t.ApplyToWindow(window)
 
-	appMap := createAppMap(apps)
-	index := createSearchIndex(apps)
-
 	appState := &AppState{
 		Window:  window,
 		Visible: !cfg.StartHidden,
 	}
-
-	hm := hotkey.NewHotkeyManager(
-		func() { toggleWindowVisibility(appState) },
-		quitApplication,
-		cfg.ToggleHotkey,
-		cfg.QuitHotkey,
-	)
 
 	singleinstance.SetActivationHandler(func() {
 		setWindowVisible(appState, true)
 	})
 	startSystemTray(appState, resource.GetEmbedAppIconBytes())
 
-	return &Launcher{
-		window:        window,
-		appMap:        appMap,
-		index:         index,
-		filteredIDs:   index.Search(""),
-		selectedIndex: 0,
-		theme:         t,
-		config:        cfg,
-		startHidden:   cfg.StartHidden,
-		hotkeys:       hm,
+	myApp.Lifecycle().SetOnEnteredForeground(func() { setWindowFocused(appState, true) })
+	myApp.Lifecycle().SetOnExitedForeground(func() { setWindowFocused(appState, false) })
+
+	used := loadUsage()
+	l := &Launcher{
+		window:      window,
+		state:       appState,
+		usage:       used,
+		index:       createSearchIndex(nil, used),
+		theme:       t,
+		config:      cfg,
+		startHidden: cfg.StartHidden,
 	}
+	l.hotkeys = hotkey.NewHotkeyManager(l.handleToggleHotkey, quitApplication, cfg.ToggleHotkey, cfg.QuitHotkey)
+	return l
 }
 
 // Inicia y muestra la interfaz de usuario
@@ -114,6 +117,7 @@ func (l *Launcher) Run() {
 		l.window.Show()
 	}
 	l.applyNativeMenuPlatformHooks()
+	go l.keepApplicationsUpdated()
 	fyne.CurrentApp().Run()
 }
 
@@ -128,7 +132,6 @@ func (l *Launcher) initializeUI() {
 	l.configureNativeMenu()
 
 	l.setupMenuHotkeys()
-	go l.loadIcons()
 
 	if !l.startHidden {
 		l.scheduleFocusInput()
@@ -140,7 +143,6 @@ func (l *Launcher) setupMenuHotkeys() {
 		return
 	}
 
-	l.hotkeys.SetMenuHandlers(l.showSettingsDialog, l.showAboutDialog)
 	l.hotkeys.ListenHotkeys()
 
 	l.input.OnMenuQuit = quitApplication
@@ -151,6 +153,7 @@ func (l *Launcher) setupMenuHotkeys() {
 // Crea y configura el campo de búsqueda usando el theme
 func (l *Launcher) createInputField() *hotkey.KeyEventInterceptor {
 	input := l.theme.NewStyledSearchEntry()
+	input.SetPlaceHolder(i18n.T(i18n.SearchLoading))
 	return input
 }
 
@@ -180,6 +183,7 @@ func (l *Launcher) setupEventHandlers() {
 	// Configurar navegación con flechas
 	l.input.OnKeyDown = l.handleKeyDown
 	l.input.OnKeyUp = l.handleKeyUp
+	l.input.OnEscape = l.hide
 
 	// Eventos de cambio y envío
 	l.input.OnChanged = l.handleInputChange
@@ -194,10 +198,7 @@ func (l *Launcher) setupEventHandlers() {
 
 // Programa el enfoque en el campo de entrada
 func (l *Launcher) scheduleFocusInput() {
-	go fyne.DoAndWait(func() {
-		time.Sleep(global.UIInteractionDelay)
-		l.window.Canvas().Focus(l.input)
-	})
+	doLater(global.UIInteractionDelay, func() { l.window.Canvas().Focus(l.input) })
 }
 
 // --- Funciones para el widget.List ---
@@ -238,93 +239,123 @@ func (l *Launcher) handleInputSubmit(text string) {
 func (l *Launcher) handleGlobalKeyEvent(ev *fyne.KeyEvent) {
 	switch ev.Name {
 	case fyne.KeyReturn, fyne.KeyEnter:
-		l.executeSelectedApp()
+		l.handleGlobalEnter()
 	case fyne.KeyEscape:
-		l.window.Close()
+		l.handleEscape()
+	case fyne.KeyF1:
+		l.showAboutDialog()
+	}
+}
+
+// handleGlobalEnter recibe Intro cuando no se está escribiendo en la búsqueda.
+func (l *Launcher) handleGlobalEnter() {
+	switch {
+	case l.errorDialog != nil:
+		l.errorDialog.Hide()
+	case l.aboutDialog == nil && !l.settingsOpen:
+		l.executeSelectedApp()
 	}
 }
 
 func (l *Launcher) handleListSelection(id widget.ListItemID) {
 	l.selectedIndex = id
 	l.executeSelectedApp()
-
-	go fyne.Do(func() {
-		time.Sleep(global.UIInteractionDelay)
-		l.window.Canvas().Focus(l.input)
-	})
+	l.scheduleFocusInput()
 }
 
 // --- Funciones de lógica de aplicación ---
 
+// executeSelectedApp abre el programa seleccionado. Lo hace fuera del hilo de la
+// ventana porque Windows puede tardar, por ejemplo si pide permisos.
 func (l *Launcher) executeSelectedApp() {
-	if len(l.filteredIDs) == 0 {
+	if l.launching || len(l.filteredIDs) == 0 {
 		return
 	}
-
-	if l.selectedIndex >= len(l.filteredIDs) {
-		l.selectedIndex = len(l.filteredIDs) - 1
-	}
-
-	appID := l.filteredIDs[l.selectedIndex]
-	app := l.appMap[appID]
+	l.selectedIndex = min(l.selectedIndex, len(l.filteredIDs)-1)
+	app := l.appMap[l.filteredIDs[l.selectedIndex]]
 	log.Printf(i18n.T(i18n.LogRunningApp), app.Name, app.Exec)
 
-	if err := logic.RunApplication(app); err != nil {
-		log.Printf(i18n.T(i18n.LogRunAppError), app.Name, err)
-	}
+	l.launching = true
+	go func() {
+		err := logic.RunApplication(app)
+		fyne.Do(func() {
+			l.launching = false
+			l.finishLaunch(app, err)
+		})
+	}()
+}
 
-	l.clearList()
+// finishLaunch oculta GoFinder si el programa se ha abierto y avisa si no.
+func (l *Launcher) finishLaunch(app models.Application, err error) {
+	l.list.UnselectAll()
+	switch {
+	case err == nil:
+		l.recordUse(app)
+		l.hide()
+	case logic.IsCancelled(err):
+		// El usuario ha rechazado el permiso de administrador: no es un error.
+	default:
+		log.Printf(i18n.T(i18n.LogRunAppError), app.Name, err)
+		l.showError(fmt.Errorf(i18n.T(i18n.LogRunAppError), app.Name, err))
+	}
+}
+
+func (l *Launcher) showError(err error) {
+	l.errorDialog = dialog.NewError(err, l.window)
+	l.errorDialog.SetOnClosed(func() {
+		l.errorDialog = nil
+		l.window.Canvas().Focus(l.input)
+	})
+	l.errorDialog.Show()
+}
+
+// hide oculta la ventana y la deja lista para la siguiente búsqueda.
+func (l *Launcher) hide() {
+	if l.errorDialog != nil {
+		l.errorDialog.Hide()
+	}
+	l.input.SetText("")
+	l.handleInputChange("")
+	setWindowVisible(l.state, false)
+}
+
+func (l *Launcher) handleEscape() {
+	switch {
+	case l.errorDialog != nil:
+		l.errorDialog.Hide()
+	case l.aboutDialog != nil:
+		l.aboutDialog.Hide()
+	case l.settingsOpen:
+		l.closeSettingsView()
+	default:
+		l.hide()
+	}
+}
+
+// handleToggleHotkey oculta la ventana solo si se está usando. Si está detrás de
+// otra o minimizada, la trae al frente.
+func (l *Launcher) handleToggleHotkey() {
+	l.state.Mu.Lock()
+	inUse := l.state.Visible && l.state.Focused
+	l.state.Mu.Unlock()
+
+	if inUse && !isMinimized(l.window) {
+		l.hide()
+		return
+	}
+	setWindowVisible(l.state, true)
 }
 
 // --- Funciones auxiliares ---
 
-func createAppMap(apps []models.Application) map[string]models.Application {
-	appMap := make(map[string]models.Application)
-	for _, app := range apps {
-		appMap[app.ID] = app
-	}
-	return appMap
-}
-
-func createSearchIndex(apps []models.Application) *search.Index {
-	items := make([]search.Item, len(apps))
-	for i, app := range apps {
-		items[i] = search.Item{ID: app.ID, Name: app.Name, Aliases: app.Aliases}
-	}
-	return search.New(items)
-}
-
-// loadIcons carga los iconos en segundo plano, porque pedirlos todos a Windows
-// tarda varios segundos, y refresca la lista a medida que llegan.
-func (l *Launcher) loadIcons() {
-	lastRefresh := time.Now()
-	for _, id := range l.index.Search("") {
-		logic.LoadAppIcon(l.appMap[id])
-		if time.Since(lastRefresh) >= global.IconRefreshInterval {
-			fyne.Do(l.list.Refresh)
-			lastRefresh = time.Now()
-		}
-	}
-	fyne.Do(l.list.Refresh)
-}
-
-func (l *Launcher) clearList() {
-	l.input.SetText("")
-	l.filteredIDs = l.index.Search("")
-
-	go fyne.Do(func() {
-		time.Sleep(global.UIInteractionDelay)
-		l.list.Unselect(l.selectedIndex)
-		l.selectedIndex = 0
-		l.list.Refresh()
-		l.list.ScrollTo(l.selectedIndex)
-	})
+// doLater ejecuta fn en el hilo de la ventana después de una espera, sin bloquearlo.
+func doLater(delay time.Duration, fn func()) {
+	time.AfterFunc(delay, func() { fyne.Do(fn) })
 }
 
 // Punto de entrada para iniciar el lanzador
-func RunLauncher(apps []models.Application) {
-	launcher := NewLauncher(apps)
-	launcher.Run()
+func RunLauncher() {
+	NewLauncher().Run()
 }
 
 func toggleWindowVisibility(state *AppState) {
@@ -337,21 +368,28 @@ func toggleWindowVisibility(state *AppState) {
 
 func setWindowVisible(state *AppState, visible bool) {
 	state.Mu.Lock()
-	if state.Visible == visible {
-		state.Mu.Unlock()
-		return
-	}
+	changed := state.Visible != visible
 	state.Visible = visible
 	state.Mu.Unlock()
+	if !changed && !visible {
+		return
+	}
 
 	fyne.Do(func() {
 		if visible {
 			state.Window.Show()
+			restoreIfMinimized(state.Window)
 			state.Window.RequestFocus()
 		} else {
 			state.Window.Hide()
 		}
 	})
+}
+
+func setWindowFocused(state *AppState, focused bool) {
+	state.Mu.Lock()
+	defer state.Mu.Unlock()
+	state.Focused = focused
 }
 
 func quitApplication() {

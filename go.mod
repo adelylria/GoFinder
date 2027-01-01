@@ -5,7 +5,6 @@ go 1.27.4
 require (
 	fyne.io/fyne/v2 v2.7.4
 	fyne.io/systray v1.12.1
-	github.com/google/uuid v1.6.0
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	golang.org/x/sys v0.30.0
 	golang.org/x/text v0.22.0

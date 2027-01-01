@@ -148,7 +148,7 @@ func baseName(path string) string {
 }
 
 func newApplication(name, target, args string) models.Application {
-	app := models.NewApplication()
+	app := models.Application{}
 	app.Name = strings.TrimSpace(name)
 	app.Exec = expandPath(target)
 	app.Args = strings.TrimSpace(args)

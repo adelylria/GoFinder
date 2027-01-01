@@ -31,6 +31,8 @@ models/             # data models (Application, AppState, ...)
 
 * Discover installed applications per-platform. On Windows it combines the system's own application list (the one behind the Start menu, including Microsoft Store apps), Start menu and desktop shortcuts, Steam libraries and installed programs without a shortcut. On Linux it reads `.desktop` files.
 * Rank results by relevance and match accents, initials (`vsc`), word order and small typos. Uninstallers, documentation and web links are left out.
+* Put the programs you open most often first among equally good matches.
+* Pick up newly installed and removed programs without a restart (Windows).
 * Present a small keyboard-focused UI to search and launch apps.
 * Show application icons when available (no reserved space if icon is missing).
 * Register a global hotkey to toggle the launcher (native implementation for Windows via `cgo` bridge).
@@ -42,11 +44,11 @@ models/             # data models (Application, AppState, ...)
 
 * **Pluggable AppFinders**: `logic.AppFinder` is an interface implemented per OS (`windowsAppFinder`, `linuxAppFinder`). `FindApplications()` picks the correct implementation at runtime.
 * **Separation of concerns**: `core` holds UI and platform-agnostic code, `logic` contains OS-specific implementations (discovery, icon extraction, runner).
-* **Discovery (Windows)**: `logic/windows` reads each source and merges duplicates in `catalog.go`. Names found in several sources (localized, English, executable) become search aliases.
+* **Discovery (Windows)**: `logic/windows` reads each source and merges duplicates in `catalog.go`. `watch.go` waits for changes in those sources and triggers a new scan. Names found in several sources (localized, English, executable) become search aliases.
 * **Search**: `core/search` keeps a normalized index and scores each match; typos are only considered when nothing else matches.
 * **Icon pipeline (Windows)**: icons come from the shell (`IShellItemImageFactory`), so they match what Windows shows, and load in the background.
 * **Caching**: icons are cached in-memory (`map[string]fyne.Resource`) protected by `sync.RWMutex` to avoid repeated extraction.
-* **Hotkey**: a native (C) bridge registers a global hotkey on Windows; the Go side receives toggle/exit events.
+* **Hotkey**: a native (C) bridge registers only the toggle and quit hotkeys system-wide on Windows; the Go side receives the events. Every other shortcut works just inside the window.
 * **UI**: `core/ui` exposes a `Launcher` and a `ThemeConfig` to centralize visual metrics and behavior (search entry, styled list, selection handling).
 
 ---
@@ -86,21 +88,22 @@ Add or verify the following in `go.mod`:
 1. Build with `make build` (or the appropriate target).
 2. Run the executable from `./build` (e.g., `./build/goFinder.exe` on Windows).
 3. The app will place an icon in the system tray and remain running.
-4. Use the configured global hotkey to toggle the launcher UI. Type to filter results, navigate with the arrow keys, and press Enter to launch.
+4. Use the configured global hotkey to toggle the launcher UI. Type to filter results, navigate with the arrow keys, and press Enter to launch. The window hides after launching a program or pressing Escape.
 
 ---
 
 # Troubleshooting & notes
 
 * Shortcuts whose target no longer exists are skipped.
-* Programs are scanned when GoFinder starts. Restart it to find newly installed ones.
+* Newly installed or removed programs show up within a few seconds on Windows. On Linux, restart GoFinder to find them.
+* The most used programs are kept in `usage.json`, next to `config.json` in the user's configuration folder. Delete it to start over.
 * If the hotkey registration fails, verify that another application does not already hold the same combination and that the process has permission to register global hotkeys on the platform.
 
 ---
 
 # Development notes (quick)
 
-* Entry point: `cmd/main.go` → `logic.FindApplications()` → `ui.RunLauncher(apps)`.
+* Entry point: `cmd/main.go` → `ui.RunLauncher()`, which opens the window and calls `logic.FindApplications()` in the background.
 * Platform-specific files use build tags (e.g. `//go:build windows`) — they will be excluded on unsupported platforms.
 * To inspect discovery and icons on Windows, review `logic/windows/windows.go` and `logic/windows/shell.go`.
 

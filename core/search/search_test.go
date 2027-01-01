@@ -116,3 +116,24 @@ func TestKey(t *testing.T) {
 		t.Errorf("Key mismatch: %q != %q", a, b)
 	}
 }
+
+func TestSearchPrefersMostUsedAmongEqualMatches(t *testing.T) {
+	ix := New([]Item{
+		{ID: "vs", Name: "Visual Studio"},
+		{ID: "code", Name: "Visual Studio Code", Weight: 3},
+		{ID: "chrome", Name: "Google Chrome", Weight: 9},
+	})
+	tests := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"chrome", "code", "vs"}},
+		{"visual", []string{"code", "vs"}},
+		{"visual studio", []string{"vs", "code"}}, // el nombre exacto gana al uso
+	}
+	for _, tt := range tests {
+		if got := ix.Search(tt.query); !slices.Equal(got, tt.want) {
+			t.Errorf("Search(%q) = %q, want %q", tt.query, got, tt.want)
+		}
+	}
+}

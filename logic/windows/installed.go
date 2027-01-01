@@ -28,28 +28,38 @@ var (
 // addSteamGames añade Steam y los juegos instalados en todas sus bibliotecas,
 // tengan o no acceso directo.
 func addSteamGames(c *catalog) {
-	steam := registryString(registry.CURRENT_USER, `Software\Valve\Steam`, "SteamPath")
-	if steam == "" {
+	libraries := steamLibraries()
+	if len(libraries) == 0 {
 		return
 	}
-	steam = filepath.FromSlash(steam)
 
-	client := newApplication("Steam", filepath.Join(steam, "steam.exe"), "")
+	client := newApplication("Steam", filepath.Join(libraries[0], "steam.exe"), "")
 	client.IconPath = client.Exec
 	c.addIfMissing(client)
 
-	libraries := []string{steam}
-	for _, pair := range readVDF(filepath.Join(steam, "steamapps", "libraryfolders.vdf")) {
-		if pair.key == "path" && !strings.EqualFold(pair.value, steam) {
-			libraries = append(libraries, pair.value)
-		}
-	}
 	for _, library := range libraries {
 		manifests, _ := filepath.Glob(filepath.Join(library, "steamapps", "appmanifest_*.acf"))
 		for _, manifest := range manifests {
 			addSteamGame(c, manifest)
 		}
 	}
+}
+
+// steamLibraries devuelve la carpeta de Steam, si está instalado, y después las
+// demás carpetas donde guarda juegos.
+func steamLibraries() []string {
+	steam := registryString(registry.CURRENT_USER, `Software\Valve\Steam`, "SteamPath")
+	if steam == "" {
+		return nil
+	}
+	steam = filepath.FromSlash(steam)
+	libraries := []string{steam}
+	for _, pair := range readVDF(filepath.Join(steam, "steamapps", "libraryfolders.vdf")) {
+		if pair.key == "path" && !strings.EqualFold(pair.value, steam) {
+			libraries = append(libraries, pair.value)
+		}
+	}
+	return libraries
 }
 
 func addSteamGame(c *catalog, manifest string) {

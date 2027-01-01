@@ -15,24 +15,23 @@ import (
 const iconSize = 48
 
 // LoadAppIcon devuelve el icono que Windows muestra para el programa, o nil si
-// no tiene. El resultado se guarda para no volver a pedirlo.
+// no tiene. El icono se guarda para no volver a pedirlo.
 func LoadAppIcon(app models.Application) fyne.Resource {
 	key := iconKey(app)
 	if cached, ok := common.CacheGet(key); ok {
 		return cached
 	}
 
-	var res fyne.Resource
 	for _, source := range []string{app.IconPath, app.Exec} {
 		if source == "" {
 			continue
 		}
-		if res = loadShellIcon(source, app.Name); res != nil {
-			break
+		if res := loadShellIcon(source, app.Name); res != nil {
+			common.CacheSet(key, res)
+			return res
 		}
 	}
-	common.CacheSet(key, res)
-	return res
+	return nil
 }
 
 // CachedAppIcon devuelve el icono si LoadAppIcon ya lo ha cargado, sin esperar.
