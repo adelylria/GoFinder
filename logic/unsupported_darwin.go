@@ -13,6 +13,10 @@ func LoadAppIcon(app models.Application) fyne.Resource {
 	return nil
 }
 
+func CachedAppIcon(app models.Application) fyne.Resource {
+	return nil
+}
+
 func RunApplication(app models.Application) error {
 	return errors.New("darwin is not supported")
 }

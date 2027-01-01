@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/adelylria/GoFinder/core/global"
 	"github.com/adelylria/GoFinder/core/i18n"
 	"github.com/adelylria/GoFinder/core/resource"
+	"github.com/adelylria/GoFinder/core/search"
 	"github.com/adelylria/GoFinder/core/singleinstance"
 	"github.com/adelylria/GoFinder/logic"
 	"github.com/adelylria/GoFinder/models"
@@ -33,6 +33,7 @@ type Launcher struct {
 	input          *hotkey.KeyEventInterceptor
 	list           *widget.List
 	appMap         map[string]models.Application
+	index          *search.Index
 	filteredIDs    []string
 	selectedIndex  int
 	theme          *ThemeConfig
@@ -74,6 +75,7 @@ func NewLauncher(apps []models.Application) *Launcher {
 	t.ApplyToWindow(window)
 
 	appMap := createAppMap(apps)
+	index := createSearchIndex(apps)
 
 	appState := &AppState{
 		Window:  window,
@@ -95,7 +97,8 @@ func NewLauncher(apps []models.Application) *Launcher {
 	return &Launcher{
 		window:        window,
 		appMap:        appMap,
-		filteredIDs:   getAllAppIDs(appMap),
+		index:         index,
+		filteredIDs:   index.Search(""),
 		selectedIndex: 0,
 		theme:         t,
 		config:        cfg,
@@ -125,6 +128,7 @@ func (l *Launcher) initializeUI() {
 	l.configureNativeMenu()
 
 	l.setupMenuHotkeys()
+	go l.loadIcons()
 
 	if !l.startHidden {
 		l.scheduleFocusInput()
@@ -164,7 +168,7 @@ func (l *Launcher) createAppList() *widget.List {
 			}
 			appID := l.filteredIDs[id]
 			app := l.appMap[appID]
-			res := logic.LoadAppIcon(app)
+			res := logic.CachedAppIcon(app)
 			selected := (id == l.selectedIndex)
 			l.theme.UpdateListItemDefault(id, obj, app.Name, res, selected)
 		},
@@ -221,9 +225,10 @@ func (l *Launcher) handleKeyUp() {
 }
 
 func (l *Launcher) handleInputChange(text string) {
-	l.filteredIDs = getFilteredIDs(text, l.appMap)
+	l.filteredIDs = l.index.Search(text)
 	l.selectedIndex = 0
 	l.list.Refresh()
+	l.list.ScrollToTop()
 }
 
 func (l *Launcher) handleInputSubmit(text string) {
@@ -281,33 +286,31 @@ func createAppMap(apps []models.Application) map[string]models.Application {
 	return appMap
 }
 
-func getAllAppIDs(appMap map[string]models.Application) []string {
-	ids := make([]string, 0, len(appMap))
-	for id := range appMap {
-		ids = append(ids, id)
+func createSearchIndex(apps []models.Application) *search.Index {
+	items := make([]search.Item, len(apps))
+	for i, app := range apps {
+		items[i] = search.Item{ID: app.ID, Name: app.Name, Aliases: app.Aliases}
 	}
-	return ids
+	return search.New(items)
 }
 
-func getFilteredIDs(filter string, appMap map[string]models.Application) []string {
-	if filter == "" {
-		return getAllAppIDs(appMap)
-	}
-
-	var ids []string
-	lowerFilter := strings.ToLower(filter)
-
-	for id, app := range appMap {
-		if strings.Contains(strings.ToLower(app.Name), lowerFilter) {
-			ids = append(ids, id)
+// loadIcons carga los iconos en segundo plano, porque pedirlos todos a Windows
+// tarda varios segundos, y refresca la lista a medida que llegan.
+func (l *Launcher) loadIcons() {
+	lastRefresh := time.Now()
+	for _, id := range l.index.Search("") {
+		logic.LoadAppIcon(l.appMap[id])
+		if time.Since(lastRefresh) >= global.IconRefreshInterval {
+			fyne.Do(l.list.Refresh)
+			lastRefresh = time.Now()
 		}
 	}
-	return ids
+	fyne.Do(l.list.Refresh)
 }
 
 func (l *Launcher) clearList() {
 	l.input.SetText("")
-	l.filteredIDs = getAllAppIDs(l.appMap)
+	l.filteredIDs = l.index.Search("")
 
 	go fyne.Do(func() {
 		time.Sleep(global.UIInteractionDelay)

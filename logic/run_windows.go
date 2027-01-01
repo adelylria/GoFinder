@@ -6,29 +6,19 @@ package logic
 import (
 	"path/filepath"
 
+	"github.com/adelylria/GoFinder/logic/windows"
 	"github.com/adelylria/GoFinder/models"
-	"golang.org/x/sys/windows"
 )
 
+// RunApplication abre el programa. Launch ya incluye los argumentos y la carpeta
+// de trabajo del acceso directo; Exec es para los programas que no tienen uno.
 func RunApplication(app models.Application) error {
-	if app.Exec == "" {
+	switch {
+	case app.Launch != "":
+		return windows.Open(app.Launch, "", "")
+	case app.Exec != "":
+		return windows.Open(app.Exec, app.Args, filepath.Dir(app.Exec))
+	default:
 		return nil
 	}
-
-	verb, err := windows.UTF16PtrFromString("open")
-	if err != nil {
-		return err
-	}
-	file, err := windows.UTF16PtrFromString(app.Exec)
-	if err != nil {
-		return err
-	}
-
-	cwd, err := windows.UTF16PtrFromString(filepath.Dir(app.Exec))
-	if err != nil {
-		return err
-	}
-
-	const showNormal = 1
-	return windows.ShellExecute(0, verb, file, nil, cwd, showNormal)
 }

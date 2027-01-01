@@ -21,3 +21,9 @@ func LoadAppIcon(app models.Application) fyne.Resource {
 	}
 	return res
 }
+
+// CachedAppIcon devuelve el icono si LoadAppIcon ya lo ha cargado, sin esperar.
+func CachedAppIcon(app models.Application) fyne.Resource {
+	res, _ := common.CacheGet(app.IconPath)
+	return res
+}

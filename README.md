@@ -10,7 +10,7 @@
 
 * ## **Supported platforms:**
 
-    - Windows is **partially** supported (extraction of icons from executables and shortcuts, global hotkey, tray integration). 
+    - Windows is **partially** supported (program discovery, icons, global hotkey, tray integration). 
 
     - Linux implements discovery via `.desktop` files and returns `Application` objects but lacks some integrations (tray behavior and advanced icon extraction).
 
@@ -29,7 +29,8 @@ models/             # data models (Application, AppState, ...)
 
 # What GoFinder does
 
-* Discover installed applications per-platform (`.lnk` on Windows, `.desktop` on Linux).
+* Discover installed applications per-platform. On Windows it combines the system's own application list (the one behind the Start menu, including Microsoft Store apps), Start menu and desktop shortcuts, Steam libraries and installed programs without a shortcut. On Linux it reads `.desktop` files.
+* Rank results by relevance and match accents, initials (`vsc`), word order and small typos. Uninstallers, documentation and web links are left out.
 * Present a small keyboard-focused UI to search and launch apps.
 * Show application icons when available (no reserved space if icon is missing).
 * Register a global hotkey to toggle the launcher (native implementation for Windows via `cgo` bridge).
@@ -41,7 +42,9 @@ models/             # data models (Application, AppState, ...)
 
 * **Pluggable AppFinders**: `logic.AppFinder` is an interface implemented per OS (`windowsAppFinder`, `linuxAppFinder`). `FindApplications()` picks the correct implementation at runtime.
 * **Separation of concerns**: `core` holds UI and platform-agnostic code, `logic` contains OS-specific implementations (discovery, icon extraction, runner).
-* **Icon pipeline (Windows)**: try image files (`.png`, `.ico`), `ExtractIconEx` with index, `SHGetFileInfo`, or as a last resort the executable icon. `HICON` objects are converted to Go `image.Image`, encoded as PNG and wrapped in `fyne.Resource`.
+* **Discovery (Windows)**: `logic/windows` reads each source and merges duplicates in `catalog.go`. Names found in several sources (localized, English, executable) become search aliases.
+* **Search**: `core/search` keeps a normalized index and scores each match; typos are only considered when nothing else matches.
+* **Icon pipeline (Windows)**: icons come from the shell (`IShellItemImageFactory`), so they match what Windows shows, and load in the background.
 * **Caching**: icons are cached in-memory (`map[string]fyne.Resource`) protected by `sync.RWMutex` to avoid repeated extraction.
 * **Hotkey**: a native (C) bridge registers a global hotkey on Windows; the Go side receives toggle/exit events.
 * **UI**: `core/ui` exposes a `Launcher` and a `ThemeConfig` to centralize visual metrics and behavior (search entry, styled list, selection handling).
@@ -72,10 +75,9 @@ make clean           # Clean build artifacts
 Add or verify the following in `go.mod`:
 
 * `fyne.io/fyne/v2` — GUI toolkit.
-* `github.com/lxn/win` — Win32 wrappers used for icon extraction and GDI.
+* `github.com/lxn/win` — Win32 wrappers used for icons and GDI.
 * `golang.org/x/sys/windows` — low-level Windows syscalls.
-* `github.com/parsiya/golnk` — parse Windows `.lnk` shortcuts.
-* `github.com/fyne-io/image/ico` — decode `.ico` files.
+* `golang.org/x/text` — ignore accents when searching.
 
 ---
 
@@ -90,8 +92,8 @@ Add or verify the following in `go.mod`:
 
 # Troubleshooting & notes
 
-* `.lnk` parsing may yield paths containing environment variables — the code expands and normalizes them and warns if targets are missing or inaccessible.
-* Icon extraction uses Win32 APIs and may fail on restricted accounts; the code falls back gracefully to other icon sources.
+* Shortcuts whose target no longer exists are skipped.
+* Programs are scanned when GoFinder starts. Restart it to find newly installed ones.
 * If the hotkey registration fails, verify that another application does not already hold the same combination and that the process has permission to register global hotkeys on the platform.
 
 ---
@@ -100,7 +102,7 @@ Add or verify the following in `go.mod`:
 
 * Entry point: `cmd/main.go` → `logic.FindApplications()` → `ui.RunLauncher(apps)`.
 * Platform-specific files use build tags (e.g. `//go:build windows`) — they will be excluded on unsupported platforms.
-* To inspect icon extraction behavior, review `logic/windows_icon.go` and the conversion function `IconHandleToImage`.
+* To inspect discovery and icons on Windows, review `logic/windows/windows.go` and `logic/windows/shell.go`.
 
 --- 
 
