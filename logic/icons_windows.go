@@ -3,9 +3,8 @@
 package logic
 
 import (
-	"fmt"
-	"path/filepath"
-	"strings"
+	"bytes"
+	"image/png"
 
 	"fyne.io/fyne/v2"
 	"github.com/adelylria/GoFinder/logic/common"
@@ -13,82 +12,46 @@ import (
 	"github.com/adelylria/GoFinder/models"
 )
 
+const iconSize = 48
+
+// LoadAppIcon devuelve el icono que Windows muestra para el programa, o nil si
+// no tiene. El icono se guarda para no volver a pedirlo.
 func LoadAppIcon(app models.Application) fyne.Resource {
-	cacheKey := fmt.Sprintf("%s|%d", app.IconPath, app.IconIdx)
-	if cached, ok := common.CacheGet(cacheKey); ok {
+	key := iconKey(app)
+	if cached, ok := common.CacheGet(key); ok {
 		return cached
 	}
 
-	if res := loadFromIconPath(app); res != nil {
-		common.CacheSet(cacheKey, res)
-		return res
-	}
-
-	if res := extractFromIconPath(app); res != nil {
-		common.CacheSet(cacheKey, res)
-		return res
-	}
-
-	if res := extractFromExec(app); res != nil {
-		common.CacheSet(cacheKey, res)
-		return res
-	}
-
-	return nil
-}
-
-func loadFromIconPath(app models.Application) fyne.Resource {
-	if app.IconPath == "" {
-		return nil
-	}
-	cleanPath := strings.Trim(app.IconPath, `"`)
-	ext := strings.ToLower(filepath.Ext(cleanPath))
-	switch ext {
-	case ".png", ".jpg", ".jpeg":
-		return common.LoadImageFileToResource(cleanPath, app.Name)
-	case ".ico":
-		return common.LoadICOToResource(cleanPath, app.Name)
-	default:
-		return nil
-	}
-}
-
-func extractIconsFromPath(path string, index int, name string) fyne.Resource {
-	if path == "" {
-		return nil
-	}
-	clean := strings.Trim(path, `"`)
-	if hIcon, err := windows.ExtractIconEx(clean, index); err == nil {
-		return windows.LoadIconFromHICON(hIcon, name)
-	}
-	return nil
-}
-
-func extractFromIconPath(app models.Application) fyne.Resource {
-	if app.IconPath == "" {
-		return nil
-	}
-	if res := extractIconsFromPath(app.IconPath, app.IconIdx, app.Name); res != nil {
-		return res
-	}
-	if app.IconIdx != 0 {
-		if res := extractIconsFromPath(app.IconPath, 0, app.Name); res != nil {
+	for _, source := range []string{app.IconPath, app.Exec} {
+		if source == "" {
+			continue
+		}
+		if res := loadShellIcon(source, app.Name); res != nil {
+			common.CacheSet(key, res)
 			return res
 		}
 	}
 	return nil
 }
 
-func extractFromExec(app models.Application) fyne.Resource {
-	if app.Exec == "" {
+// CachedAppIcon devuelve el icono si LoadAppIcon ya lo ha cargado, sin esperar.
+func CachedAppIcon(app models.Application) fyne.Resource {
+	res, _ := common.CacheGet(iconKey(app))
+	return res
+}
+
+func iconKey(app models.Application) string {
+	return app.IconPath + "|" + app.Exec
+}
+
+func loadShellIcon(source, name string) fyne.Resource {
+	img, err := windows.ShellIcon(source, iconSize)
+	if err != nil {
 		return nil
 	}
-	cleanExec := strings.Trim(app.Exec, `"`)
-	if res := extractIconsFromPath(cleanExec, 0, app.Name); res != nil {
-		return res
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil
 	}
-	if hIcon, err := windows.SHGetFileIcon(cleanExec); err == nil {
-		return windows.LoadIconFromHICON(hIcon, app.Name)
-	}
-	return nil
+	return fyne.NewStaticResource(common.SanitizeResourceName(name)+".png", buf.Bytes())
 }

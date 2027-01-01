@@ -3,57 +3,23 @@ package common
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/adelylria/GoFinder/models"
 )
 
+// GetAppDirs devuelve las carpetas con archivos .desktop.
 func GetAppDirs() []string {
-	if runtime.GOOS == "windows" {
-		return []string{
-			filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs"),
-			filepath.Join(os.Getenv("ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs"),
-			filepath.Join(os.Getenv("USERPROFILE"), "Desktop"),
-		}
-	}
 	return []string{
 		"/usr/share/applications",
 		filepath.Join(os.Getenv("HOME"), ".local/share/applications"),
 	}
 }
 
-// isValidApp verifica si una aplicación tiene los campos mínimos requeridos
+// IsValidApp verifica si una aplicación tiene los campos mínimos requeridos
 func IsValidApp(app models.Application) bool {
-	if runtime.GOOS == "windows" {
-		return app.Name != "" && app.Exec != "" && strings.EqualFold(filepath.Ext(app.Exec), ".exe")
-	}
-
 	return app.Name != "" && app.Exec != ""
-}
-
-func ParseIconLocation(iconLoc string) (string, int) {
-	if iconLoc == "" {
-		return "", 0
-	}
-
-	parts := strings.Split(iconLoc, ",")
-	if len(parts) < 2 {
-		return os.ExpandEnv(strings.Trim(parts[0], `"`)), 0
-	}
-
-	pathPart := strings.Join(parts[:len(parts)-1], ",")
-	indexPart := parts[len(parts)-1]
-
-	pathPart = strings.Trim(pathPart, `"`)
-
-	idx, err := strconv.Atoi(strings.TrimSpace(indexPart))
-	if err != nil {
-		return os.ExpandEnv(pathPart), 0
-	}
-
-	return os.ExpandEnv(pathPart), idx
 }
 
 func SplitIconLocation(iconLoc string) (string, int) {

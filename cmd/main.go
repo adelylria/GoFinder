@@ -3,7 +3,6 @@ package main
 import (
 	"github.com/adelylria/GoFinder/core/singleinstance"
 	"github.com/adelylria/GoFinder/core/ui"
-	"github.com/adelylria/GoFinder/logic"
 )
 
 func main() {
@@ -12,6 +11,5 @@ func main() {
 	}
 	defer singleinstance.Release()
 
-	apps := logic.FindApplications()
-	ui.RunLauncher(apps)
+	ui.RunLauncher()
 }

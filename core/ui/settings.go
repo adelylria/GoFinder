@@ -3,7 +3,6 @@ package ui
 import (
 	"time"
 
-	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
 
 	"github.com/adelylria/GoFinder/core/configuration"
@@ -42,10 +41,7 @@ func (l *Launcher) closeSettingsView() {
 	}
 
 	l.window.SetContent(prev)
-	go fyne.Do(func() {
-		time.Sleep(50 * time.Millisecond)
-		l.window.Canvas().Focus(l.input)
-	})
+	doLater(50*time.Millisecond, func() { l.window.Canvas().Focus(l.input) })
 }
 
 func (l *Launcher) showAboutDialog() {

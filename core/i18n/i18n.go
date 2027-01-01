@@ -18,6 +18,7 @@ const (
 
 const (
 	SearchPlaceholder    = "search.placeholder"
+	SearchLoading        = "search.loading"
 	TrayTooltip          = "tray.tooltip"
 	TrayToggleTitle      = "tray.toggle.title"
 	TrayToggleTooltip    = "tray.toggle.tooltip"

@@ -39,13 +39,13 @@ func findLinuxApplications() []models.Application {
 }
 
 func parseDesktopFile(path string) (models.Application, bool) {
-	app := models.NewApplication()
+	app := models.Application{}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return app, false
 	}
 
-	inDesktopEntry := false
+	inDesktopEntry, hidden := false, false
 	lines := strings.SplitSeq(string(data), "\n")
 
 	for raw := range lines {
@@ -65,9 +65,11 @@ func parseDesktopFile(path string) (models.Application, bool) {
 
 		if key, value, ok := splitKeyValue(line); ok {
 			applyDesktopKey(&app, key, value)
+			// El propio archivo pide no salir en los menús.
+			hidden = hidden || ((key == "NoDisplay" || key == "Hidden") && value == "true")
 		}
 	}
-	return app, common.IsValidApp(app)
+	return app, !hidden && common.IsValidApp(app)
 }
 
 func parseSectionHeader(line string) (bool, string) {

@@ -34,6 +34,31 @@ func disableMenuBarAltFocus(w fyne.Window) {
 	})
 }
 
+// restoreIfMinimized recupera la ventana si el usuario la había minimizado.
+func restoreIfMinimized(w fyne.Window) {
+	native, ok := w.(driver.NativeWindow)
+	if !ok {
+		return
+	}
+	native.RunNative(func(ctx any) {
+		c, ok := ctx.(driver.WindowsWindowContext)
+		if ok && win.IsIconic(win.HWND(c.HWND)) {
+			win.ShowWindow(win.HWND(c.HWND), win.SW_RESTORE)
+		}
+	})
+}
+
+func isMinimized(w fyne.Window) bool {
+	minimized := false
+	if native, ok := w.(driver.NativeWindow); ok {
+		native.RunNative(func(ctx any) {
+			c, ok := ctx.(driver.WindowsWindowContext)
+			minimized = ok && win.IsIconic(win.HWND(c.HWND))
+		})
+	}
+	return minimized
+}
+
 func hookMenuBarAltFocus(hwnd win.HWND) {
 	if _, exists := menuWndProcs.Load(hwnd); exists {
 		return

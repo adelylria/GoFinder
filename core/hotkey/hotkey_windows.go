@@ -38,35 +38,14 @@ func SetupHotkey(toggle KeyBinding, exit KeyBinding, handler func(int)) {
 
 func (hm *HotkeyManager) ListenHotkeys() {
 	go func() {
-		exitHandler := func() {
-			if hm.ExitHandler != nil {
-				fyne.Do(hm.ExitHandler)
-			}
-		}
-
 		handlers := map[int]func(){
-			1: func() {
-				if hm.ToggleHandler != nil {
-					fyne.Do(hm.ToggleHandler)
-				}
-			},
-			2: exitHandler,
-			3: exitHandler,
-			4: func() {
-				if hm.PrefsHandler != nil {
-					fyne.Do(hm.PrefsHandler)
-				}
-			},
-			5: func() {
-				if hm.AboutHandler != nil {
-					fyne.Do(hm.AboutHandler)
-				}
-			},
+			1: hm.ToggleHandler,
+			2: hm.ExitHandler,
 		}
 
 		SetupHotkey(hm.ToggleHotkey, hm.ExitHotkey, func(id int) {
-			if h, ok := handlers[id]; ok {
-				h()
+			if h := handlers[id]; h != nil {
+				fyne.Do(h)
 				return
 			}
 			fmt.Printf("unknown hotkey id: %d\n", id)

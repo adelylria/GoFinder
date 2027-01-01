@@ -10,15 +10,8 @@ import (
 type HotkeyManager struct {
 	ToggleHandler func()
 	ExitHandler   func()
-	PrefsHandler  func()
-	AboutHandler  func()
 	ToggleHotkey  KeyBinding
 	ExitHotkey    KeyBinding
-}
-
-func (hm *HotkeyManager) SetMenuHandlers(prefs, about func()) {
-	hm.PrefsHandler = prefs
-	hm.AboutHandler = about
 }
 
 type KeyBinding = models.KeyBinding
@@ -27,6 +20,7 @@ type KeyEventInterceptor struct {
 	widget.Entry
 	OnKeyDown   func()
 	OnKeyUp     func()
+	OnEscape    func()
 	OnMenuQuit  func()
 	OnMenuPrefs func()
 	OnMenuAbout func()
@@ -49,6 +43,16 @@ func (e *KeyEventInterceptor) TypedKey(ev *fyne.KeyEvent) {
 	case fyne.KeyUp:
 		if e.OnKeyUp != nil {
 			e.OnKeyUp()
+			return
+		}
+	case fyne.KeyEscape:
+		if e.OnEscape != nil {
+			e.OnEscape()
+			return
+		}
+	case fyne.KeyF1:
+		if e.OnMenuAbout != nil {
+			e.OnMenuAbout()
 			return
 		}
 	}

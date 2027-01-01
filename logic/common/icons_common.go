@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"fyne.io/fyne/v2"
-	"github.com/fyne-io/image/ico"
 )
 
 // ---- Icon Cache ----
@@ -39,26 +38,6 @@ func LoadImageFileToResource(path, nameHint string) fyne.Resource {
 	defer file.Close()
 
 	img, _, err := image.Decode(file)
-	if err != nil {
-		return nil
-	}
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil
-	}
-
-	return fyne.NewStaticResource(SanitizeResourceName(nameHint)+".png", buf.Bytes())
-}
-
-func LoadICOToResource(path, nameHint string) fyne.Resource {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-
-	img, err := ico.Decode(file)
 	if err != nil {
 		return nil
 	}

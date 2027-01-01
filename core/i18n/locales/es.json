@@ -1,5 +1,6 @@
 {
   "search.placeholder": "Buscar aplicación...",
+  "search.loading": "Buscando programas...",
   "tray.tooltip": "GoFinder",
   "tray.toggle.title": "Mostrar/Ocultar",
   "tray.toggle.tooltip": "Mostrar u ocultar GoFinder",
