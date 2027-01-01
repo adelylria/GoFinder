@@ -1,6 +1,6 @@
 module github.com/adelylria/GoFinder
 
-go 1.24.6
+go 1.27.4
 
 require (
 	fyne.io/fyne/v2 v2.7.4

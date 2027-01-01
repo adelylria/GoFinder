@@ -52,7 +52,7 @@ models/             # data models (Application, AppState, ...)
 
 Requirements:
 
-* Go 1.20+ (or compatible)
+* Go 1.27.4 or newer
 * A C toolchain for building code that uses `cgo` (Windows native hotkey registration) when compiling on or for Windows.
 
 Build is handled via a **Makefile**. Common commands:
