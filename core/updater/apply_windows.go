@@ -15,7 +15,12 @@ func ApplyDownloadedUpdate(downloadPath string) error {
 	if err != nil {
 		return err
 	}
+	return applyUpdate(downloadPath, exePath, os.Getpid())
+}
 
+// applyUpdate starts a hidden script that waits for the process pid to end,
+// replaces target with source and opens target again.
+func applyUpdate(source, target string, pid int) error {
 	// Create a secure, unpredictable temporary script path.
 	tmpScript, err := os.CreateTemp(os.TempDir(), "gofinder-apply-*.ps1")
 	if err != nil {
@@ -53,9 +58,9 @@ func ApplyDownloadedUpdate(downloadPath string) error {
 		"Hidden",
 		"-File",
 		scriptPath,
-		downloadPath,
-		exePath,
-		strconv.Itoa(os.Getpid()),
+		source,
+		target,
+		strconv.Itoa(pid),
 	)
 
 	// Restrict PATH to System32 and PowerShell folder only (these are non-writable by standard users)
@@ -63,11 +68,11 @@ func ApplyDownloadedUpdate(downloadPath string) error {
 		systemRoot = "C:\\Windows"
 	}
 	safePath := filepath.Join(systemRoot, "System32") + ";" + filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0")
-	// Preserve other minimal env variables if helpful
-	cmd.Env = append([]string{
-		"PATH=" + safePath,
-		"SystemRoot=" + systemRoot,
-	}, os.Environ()...)
+	// Keep the rest of the environment. When a variable is repeated the last one wins.
+	cmd.Env = append(os.Environ(),
+		"PATH="+safePath,
+		"SystemRoot="+systemRoot,
+	)
 	// Start the process from temp dir
 	cmd.Dir = os.TempDir()
 
@@ -76,12 +81,14 @@ func ApplyDownloadedUpdate(downloadPath string) error {
 
 func updateScript() string {
 	lines := []string{
-		"param([string]$Source, [string]$Target, [int]$Pid)",
+		// $Pid cannot be a parameter: PowerShell reserves that name and it is read-only.
+		"param([string]$Source, [string]$Target, [int]$ProcessId)",
 		"$ErrorActionPreference = 'Stop'",
-		"Wait-Process -Id $Pid -ErrorAction SilentlyContinue",
+		"Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue",
 		"Start-Sleep -Milliseconds 500",
-		"Copy-Item -LiteralPath $Source -Destination $Target -Force",
-		"Start-Process -FilePath $Target",
+		// Open the program again even if it could not be replaced.
+		"try { Copy-Item -LiteralPath $Source -Destination $Target -Force }",
+		"finally { Start-Process -FilePath $Target }",
 		"Remove-Item -LiteralPath $Source -Force -ErrorAction SilentlyContinue",
 		"Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue",
 	}
